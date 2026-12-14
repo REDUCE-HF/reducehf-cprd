@@ -22,7 +22,7 @@ On OpenSAFELY, a study is a set of ehrQL dataset definitions plus a `project.yam
 | Piece | On OpenSAFELY | In this repository |
 | --- | --- | --- |
 | Source data | TPP SystmOne records in the OpenSAFELY-TPP database | CPRD Aurum with linked HES, deprivation and rurality data |
-| Mapping from ehrQL tables to the database | ehrQL's built-in TPP backend | `cprd_backend_sqlite.py` |
+| Mapping from ehrQL tables to the database | ehrQL's built-in TPP backend | `cprd_backend_sqlite.py` (SQLite) and `cprd_backend_mssql.py` (SQL Server) |
 | Pipeline definition and runner | `project.yaml`, run by the OpenSAFELY job runner | `Snakefile`, run by Snakemake |
 | ehrQL runtime | The `ehrql` Docker image | `ehrql/`, run through `uv` |
 | Diabetes algorithm | The `diabetes-algo` reusable action | `diabetes-algo/`, run through `Rscript` |
@@ -34,7 +34,10 @@ Because ehrQL separates *what* a study asks for (the dataset definition) from *w
 
 | Path | Purpose |
 | --- | --- |
-| `cprd_backend_sqlite.py` | ehrQL backend that maps the ehrQL tables used by REDUCE-HF onto CPRD Aurum tables |
+| `cprd_backend_sqlite.py` | ehrQL backend that maps the ehrQL tables used by REDUCE-HF onto CPRD Aurum tables in SQLite (e.g. the synthetic database) |
+| `cprd_backend_mssql.py` | The same mapping for CPRD Aurum held in Microsoft SQL Server (e.g. ORCHID) |
+| `cprd_backend_mssql_primarycare.py` | Variant of the SQL Server backend for primary care data only; the HES, IMD and rural/urban tables are empty |
+| `analysis/dataset_definition/dataset_definition_test_primarycare.py` | Small dataset definition for checking a backend works against a new database |
 | `Snakefile` | Pipeline rules: one per dataset, plus the diabetes algorithm post-processing steps |
 | `common.smk` | Paths, settings and shell command fragments used by the rules |
 | `config.yaml` | User-editable settings (backend, cohort years, database location, runtime options) |
@@ -48,12 +51,12 @@ Everything else comes from the upstream repository. `project.yaml` is retained f
 
 ### 1. The CPRD backend
 
-`cprd_backend_sqlite.py` defines `CPRDBackend`, an ehrQL backend in which each ehrQL table is a SQL query over the CPRD tables. It also converts CPRD conventions to the ones ehrQL expects, for example `dd/mm/YYYY` text dates to ISO dates, and year and month of birth to a date of birth on the first of the month.
+`cprd_backend_sqlite.py` defines `CPRDBackend`, an ehrQL backend in which each ehrQL table is a SQL query over the CPRD tables. `cprd_backend_mssql.py` defines `CPRDMSSQLBackend`, which has the same tables written in SQL Server's dialect; the two should be kept in step. It also converts CPRD conventions to the ones ehrQL expects, for example `dd/mm/YYYY` text dates to ISO dates, and year and month of birth to a date of birth on the first of the month.
 
 | ehrQL table | CPRD source | Notes |
 | --- | --- | --- |
 | `patients` | `Patient` | Restricted to `acceptable = 1`; date of death from `cprd_ddate` |
-| `practice_registrations` | `Patient`, `Practice` | Practice region is returned as `practice_stp` |
+| `practice_registrations` | `Patient`, `Practice` | Restricted to `acceptable = 1`; practice region is returned as `practice_stp` |
 | `clinical_events` | `Observation`, `MedicalDictionary`, `Staff` | SNOMED CT codes from `snomedctconceptid`; `ctv3_code` is NULL |
 | `clinical_events_ranges` | `Observation`, `MedicalDictionary`, `Staff` | Reference ranges from `numrangelow` / `numrangehigh`; `comparator` is NULL |
 | `medications` | `DrugIssue`, `ProductDictionary` | dm+d codes from `dmdid` |
@@ -68,7 +71,7 @@ Everything else comes from the upstream repository. `project.yaml` is retained f
 
 The `Snakefile` plays the role of `project.yaml`. It has two groups of rules:
 
-1. **Dataset generation.** Each `generate_dataset_*` rule runs `ehrql generate-dataset` on one dataset definition, using `CPRDBackend` and the configured database. The time-dependent WP1 dataset is generated once per cohort year, with the index date passed to the dataset definition as an argument.
+1. **Dataset generation.** Each `generate_dataset_*` rule runs `ehrql generate-dataset` on one dataset definition, using the configured backend and database. The time-dependent WP1 dataset is generated once per cohort year, with the index date passed to the dataset definition as an argument.
 2. **Diabetes algorithm.** Each `diabetes_algo_*` rule runs `diabetes-algo/analysis/data_process.R` on a `tmp_dataset_*.csv` file and writes the final `dataset_*.csv`. REDUCE-HF names its primary care diabetes variables with a `ctv3` suffix, whereas the algorithm expects `primarycare`, so the rule passes the column names explicitly.
 
 Snakemake works out the order from the input and output files, runs independent jobs in parallel, and skips anything already up to date.
@@ -96,12 +99,26 @@ The `docker/` folder defines a container with the tools the pipeline needs (Snak
 ### Prerequisites
 
 - Docker, **or** a local installation of Snakemake, [uv](https://docs.astral.sh/uv/), and R with the packages required by `diabetes-algo`
-- A CPRD database in the layout the backend expects. By default the pipeline looks for a synthetic SQLite database in the root of this repository, one level above this repository.
+- A CPRD database in the layout the backend expects. By default the pipeline looks for a synthetic SQLite database named `synthetic_cprd_sqlite.db` in the root of this repository. To use SQL Server instead, see [Running against SQL Server](#running-against-sql-server).
 - Network access the first time ehrQL runs, so that uv can install its dependencies
 
 ### With Docker
 
 see [docker/README.md](https://github.com/REDUCE-HF/reducehf-cprd/tree/main/docker/README.md)
+
+### Running against SQL Server
+
+Set the connection string in the `DATABASE_URL` environment variable, then run Snakemake as usual. The pipeline selects `CPRDMSSQLBackend` automatically for `mssql://` connection strings, and because the connection string is not put on the command line, your password does not appear in Snakemake's output or logs.
+
+```bash
+export DATABASE_URL='mssql://orchid%5C<username>:<password>@phcsrv031.orchid.phc.ox.ac.uk/CPRD21'
+snakemake --cores 2
+```
+
+- ehrQL connects to SQL Server through `pymssql`, whatever driver the URL names, so ODBC data source names (such as ORCHID's `CPRDSQL`) and `?driver=...` parameters cannot be used.
+- Write the backslash in a domain login (`orchid\username`) as `%5C`, and percent-encode any of `@ : / # % ?` in the password.
+- The database (`CPRD21` above) must contain all the tables the backend reads, including the HES and small-area tables, because the backend refers to tables without a database prefix.
+- The port defaults to 1433; add `:<port>` after the host name if the server uses another.
 
 ## Configuration
 
@@ -109,8 +126,8 @@ Settings that are likely to change live in `config.yaml`. Any of them can be ove
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `dsn` | Database connection string. `null` uses the synthetic SQLite database | `null` |
-| `backend` | ehrQL backend class, as `module.ClassName` | `cprd_backend_sqlite.CPRDBackend` |
+| `dsn` | Database connection string. `null` uses `DATABASE_URL` if set, otherwise the synthetic SQLite database | `null` |
+| `backend` | ehrQL backend class, as `module.ClassName`. `null` picks `cprd_backend_mssql.CPRDMSSQLBackend` for `mssql://` DSNs, otherwise `cprd_backend_sqlite.CPRDBackend` | `null` |
 | `cohort_years` | Years for which a time-dependent WP1 dataset is generated | 2019 to 2025 |
 | `cohort_index_month_day` | Month and day of the index date within each cohort year | `02-01` |
 | `tmp_dir` | Directory for temporary files | `output` |

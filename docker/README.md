@@ -30,6 +30,7 @@ n.b you can use more/less cores depending on what you have available.
 
 **Notes**
 
-- the Snakefile currently takes 'synthetic_cprd_sqlite.db' as an input database. This database was created for developing the data extraction pipeline. To create a local version of this database, see <https://github.com/CharlotteJames/synthetic-cprd>. The snakefile looks for the database in the root of this repo.
+- to run against a SQL Server database, set `DATABASE_URL` on the host and pass it into the container with `docker run -it -e DATABASE_URL -v /Path/to/this/repo/:/workspace reducehf` (see [Running against SQL Server](../AI_summary.md#running-against-sql-server)). The container must be able to reach the database server.
+- by default the Snakefile takes 'synthetic_cprd_sqlite.db' as an input database. This database was created for developing the data extraction pipeline. To create a local version of this database, see <https://github.com/CharlotteJames/synthetic-cprd>. The snakefile looks for the database in the root of this repo.
 
 
