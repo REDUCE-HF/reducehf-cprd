@@ -111,13 +111,13 @@ see [docker/README.md](https://github.com/REDUCE-HF/reducehf-cprd/tree/main/dock
 Set the connection string in the `DATABASE_URL` environment variable, then run Snakemake as usual. The pipeline selects `CPRDMSSQLBackend` automatically for `mssql://` connection strings, and because the connection string is not put on the command line, your password does not appear in Snakemake's output or logs.
 
 ```bash
-export DATABASE_URL='mssql://orchid%5C<username>:<password>@phcsrv031.orchid.phc.ox.ac.uk/CPRD21'
+export DATABASE_URL='mssql://<username>:<password>@<server>/<database>'
 snakemake --cores 2
 ```
 
-- ehrQL connects to SQL Server through `pymssql`, whatever driver the URL names, so ODBC data source names (such as ORCHID's `CPRDSQL`) and `?driver=...` parameters cannot be used.
-- Write the backslash in a domain login (`orchid\username`) as `%5C`, and percent-encode any of `@ : / # % ?` in the password.
-- The database (`CPRD21` above) must contain all the tables the backend reads, including the HES and small-area tables, because the backend refers to tables without a database prefix.
+- ehrQL connects to SQL Server through `pymssql`, whatever driver the URL names, so ODBC data source names and `?driver=...` parameters cannot be used.
+- For a Windows domain login (`DOMAIN\username`), write the backslash as `%5C` (`DOMAIN%5Cusername`), and percent-encode any of `@ : / # % ?` in the password.
+- The database (`<database>` above) must contain all the tables the backend reads, including the HES and small-area tables, because the backend refers to tables without a database prefix.
 - The port defaults to 1433; add `:<port>` after the host name if the server uses another.
 
 ## Configuration
