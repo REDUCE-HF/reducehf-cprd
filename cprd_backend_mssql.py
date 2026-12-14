@@ -16,8 +16,6 @@ DSNs and ``?driver=...`` query parameters are not supported. Percent-encode
 the domain backslash as %5C and any special characters in the password.
 The DSN can instead be supplied via the DATABASE_URL environment variable.
 
-On ORCHID, for example:
-    mssql://orchid%5C<username>:<password>@phcsrv031.orchid.phc.ox.ac.uk:1433/CPRD21
 
 Table mapping summary:
     patients                → CPRD Patient (yob+mob → date_of_birth, cprd_ddate → date_of_death)
