@@ -1,12 +1,12 @@
 # ── Database ──────────────────────────────────────────────────────────────────
-# Leave as null to use the local synthetic SQLite database.
-# For a real database, pass the DSN on the command line or via an environment
-# variable rather than writing credentials here:
-#   snakemake --config dsn="mssql+pyodbc://..."
+# Leave as null to use the DATABASE_URL environment variable if it is set,
+# otherwise the local synthetic SQLite database. Don't write credentials here;
 dsn: null
 
-# ehrQL backend class, as module.ClassName
-backend: cprd_backend_sqlite.CPRDBackend
+# ehrQL backend class, as module.ClassName. Leave as null to choose from the
+# DSN: cprd_backend_mssql.CPRDMSSQLBackend for mssql://, otherwise
+# cprd_backend_sqlite.CPRDBackend.
+backend: null
 
 # ── Cohorts (REDUCE-HF specific) ──────────────────────────────────────────────
 # One time-dependent WP1 dataset is generated per year

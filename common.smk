@@ -17,21 +17,30 @@ _ABS_OUTPUT   = os.path.join(_here, "output")
 
 configfile: os.path.join(_here, "config.yaml")
 
-BACKEND = config["backend"]
-
 # One time-dependent dataset per cohort year
 COHORT_YEARS    = config["cohort_years"]
 INDEX_MONTH_DAY = config["cohort_index_month_day"]
 
 # ── Database source ───────────────────────────────────────────────────────────
-# Default: generate and use the local synthetic SQLite database.
-# To use a different database pass its DSN on the command line:
-#   snakemake --config dsn=sqlite:////absolute/path/to/other.db
-# Any SQLAlchemy DSN accepted by CPRDBackend works (e.g. mssql+pyodbc://...).
+# In order of precedence:
+#   1. dsn from config.yaml or the command line (snakemake --config dsn=...)
+#   2. the DATABASE_URL environment variable (preferred for real databases,
+#      as it keeps credentials out of the shell commands Snakemake logs)
+#   3. the local synthetic SQLite database
+# When 2 is used, --dsn is omitted and ehrQL reads DATABASE_URL itself.
 
-_custom_dsn = config.get("dsn")
-DSN         = _custom_dsn if _custom_dsn else f"sqlite:////{SYNTHETIC_DB}"
-_db_input   = [] if _custom_dsn else [SYNTHETIC_DB]
+_config_dsn = config.get("dsn")
+_env_dsn    = os.environ.get("DATABASE_URL")
+DSN         = _config_dsn or _env_dsn or f"sqlite:////{SYNTHETIC_DB}"
+_db_input   = [] if (_config_dsn or _env_dsn) else [SYNTHETIC_DB]
+_DSN_ARG    = "" if (_env_dsn and not _config_dsn) else f" --dsn '{DSN}'"
+
+# Backend: use config["backend"] if set, otherwise choose from the DSN scheme
+BACKEND = config.get("backend") or (
+    "cprd_backend_mssql.CPRDMSSQLBackend"
+    if DSN.startswith("mssql")
+    else "cprd_backend_sqlite.CPRDBackend"
+)
 
 # ── Shell fragments ───────────────────────────────────────────────────────────
 _ENV = (
@@ -40,7 +49,7 @@ _ENV = (
     f" UV_PROJECT_ENVIRONMENT={config['venv_dir']}"
 )
 _EHRQL = f"uv run --project {EHRQL_DIR} python -m ehrql generate-dataset"
-_BKND  = f"--backend {BACKEND} --dsn '{DSN}'"
+_BKND  = f"--backend {BACKEND}" + _DSN_ARG
 _LOG = " > {log} 2>&1"
 
 # Column renames needed because REDUCE-HF uses ctv3 suffix; diabetes-algo expects primarycare
